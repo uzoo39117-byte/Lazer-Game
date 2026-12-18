@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Lazer Jang</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04060e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--blue:#2e90ff;--red:#ff2d55;--bg:#04060e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;touch-action:none;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#fff}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;top:max(10px,env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:space-between;padding:0 max(16px,env(safe-area-inset-left));font-weight:700;font-size:20px;pointer-events:none;text-shadow:0 0 10px currentColor}
+#hud .s{color:var(--blue)}#hud .t{color:#fff}#hud .l{color:var(--red)}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(4,6,14,.88);text-align:center;padding:20px}
+#menu.hide{display:none}
+h1{margin:0;font-size:clamp(34px,9vw,64px);letter-spacing:3px;text-shadow:0 0 18px var(--blue),0 0 40px var(--red)}
+p{margin:0;opacity:.8;max-width:420px;line-height:1.4}
+button{font:700 20px inherit;font-family:inherit;color:#fff;background:linear-gradient(135deg,var(--blue),var(--red));border:0;border-radius:40px;padding:14px 44px;margin-top:8px;box-shadow:0 0 24px rgba(46,144,255,.6);cursor:pointer}
+button:active{transform:scale(.96)}
+#best{color:var(--blue);font-weight:700}
+#rc{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;border:2px solid rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;font-size:24px;background:rgba(4,6,14,.6);z-index:2}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="rc" title="Markazlash">⟲</div>
+<div id="hud"><span class="s">Ball: <b id="sc">0</b></span><span class="t"><b id="tm">45</b>s</span><span class="l" id="lv">❤❤❤</span></div>
+<div id="menu">
+  <h1>LAZER JANG</h1>
+  <p id="msg">Telefonni yonboshlatib ushlang va QIYSHAYTIRIB nishonni boshqaring. Ekranga tegsangiz lazer otiladi! Markazga yaqin urgan sari ball ko'p. ⟲ tugmasi — markazlash.</p>
+  <div id="best"></div>
+  <button id="go">BOSHLASH</button>
+</div>
+<script>
+(()=>{
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,D;
+function size(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;g.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',size);size();
+
+let T=[],B=[],P=[],run=false,score=0,lives=3,time=45,combo=0,last=0,spawn=0,shake=0,cx=innerWidth/2,cy=innerHeight/2,tilt=false,n0=null,rx=0,ry=0,listening=false;
+let best=0;try{best=+localStorage.getItem('lj_best')||0}catch(e){}
+$('best').textContent=best?'Rekord: '+best:'';
+
+let ac;
+function beep(f,d=.08,type='square',v=.05){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.value=f;a.gain.value=v;a.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(a);a.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+
+function add(){
+  const m=Math.min(W,H),r=m*(.07+Math.random()*.06);
+  T.push({x:r+Math.random()*(W-2*r),y:r+70+Math.random()*(H-2*r-90),R:r,life:0,max:Math.max(1.1,2.4-score/120)});
+}
+function hit(x,y){
+  B.push({x,y,t:0});
+  for(let i=T.length-1;i>=0;i--){
+    const t=T[i],d=Math.hypot(x-t.x,y-t.y);
+    if(d<=t.R*(1-t.life/t.max*.5)){
+      const q=d/(t.R*(1-t.life/t.max*.5)),pts=q<.33?5:q<.66?3:1;
+      combo++;const gain=pts*(1+Math.floor(combo/5));score+=gain;
+      beep(500+pts*150,.1);boom(t.x,t.y,pts);T.splice(i,1);
+      P.push({x:t.x,y:t.y,txt:'+'+gain,t:0,txtp:1});
+      $('sc').textContent=score;return;
+    }
+  }
+  combo=0;beep(120,.12,'sawtooth');
+}
+function boom(x,y,p){const c=p==5?'#fff':p==3?'#ff2d55':'#2e90ff';for(let i=0;i<18;i++){const a=Math.random()*6.28,s=60+Math.random()*220;P.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,c})}}
+function lose(){lives--;shake=.25;combo=0;beep(90,.25,'sawtooth',.08);$('lv').textContent='❤'.repeat(Math.max(0,lives));if(lives<=0)end()}
+function end(){
+  run=false;
+  if(score>best){best=score;try{localStorage.setItem('lj_best',best)}catch(e){}}
+  $('msg').textContent='O\'yin tugadi! Natija: '+score;
+  $('best').textContent='Rekord: '+best;
+  $('go').textContent='QAYTA O\'YNASH';
+  $('menu').classList.remove('hide');
+}
+function ang(){return (screen.orientation&&screen.orientation.angle!=null)?screen.orientation.angle:(window.orientation||0)}
+function onTilt(e){
+  if(e.beta==null||e.gamma==null)return;
+  const a=((ang()%360)+360)%360,b=e.beta,gm=e.gamma;
+  let x,y;
+  if(a===90){x=b;y=-gm}else if(a===270){x=-b;y=gm}else if(a===180){x=-gm;y=-b}else{x=gm;y=b}
+  tilt=true;
+  if(n0===null)n0={x,y};
+  rx=x-n0.x;ry=y-n0.y;
+}
+function askTilt(){
+  if(listening||!window.DeviceOrientationEvent)return;
+  const add=()=>{addEventListener('deviceorientation',onTilt);listening=true};
+  if(typeof DeviceOrientationEvent.requestPermission==='function'){DeviceOrientationEvent.requestPermission().then(s=>{if(s==='granted')add()}).catch(()=>{})}else add();
+}
+function start(){
+  askTilt();n0=null;rx=ry=0;cx=W/2;cy=H/2;
+  try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}
+  T=[];B=[];P=[];score=0;lives=3;time=45;combo=0;spawn=0;last=performance.now();run=true;
+  $('sc').textContent=0;$('lv').textContent='❤❤❤';$('menu').classList.add('hide');
+  beep(660,.15);requestAnimationFrame(loop);
+}
+function ring(x,y,r,col,w){g.strokeStyle=col;g.lineWidth=w;g.shadowColor=col;g.shadowBlur=14;g.beginPath();g.arc(x,y,r,0,6.2832);g.stroke()}
+
+function loop(now){
+  if(!run)return;
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  time-=dt;spawn-=dt;
+  $('tm').textContent=Math.max(0,Math.ceil(time));
+  if(time<=0){end();return}
+  if(spawn<=0){add();spawn=Math.max(.35,1-score/200)}
+  for(let i=T.length-1;i>=0;i--){T[i].life+=dt;if(T[i].life>=T[i].max){T.splice(i,1);lose();if(!run)return}}
+  for(const b of B)b.t+=dt;B=B.filter(b=>b.t<.15);
+  for(const p of P){p.t+=dt;if(!p.txtp){p.x+=p.vx*dt;p.y+=p.vy*dt}else p.y-=40*dt}
+  P=P.filter(p=>p.t<(p.txtp?.7:.6));
+  if(shake>0)shake-=dt;
+  if(tilt){const k=Math.min(1,dt*12);cx+=(W/2+Math.max(-1,Math.min(1,rx/22))*W/2-cx)*k;cy+=(H/2+Math.max(-1,Math.min(1,ry/16))*H/2-cy)*k}
+
+  g.setTransform(D,0,0,D,0,0);
+  g.shadowBlur=0;g.fillStyle='rgba(4,6,14,1)';g.fillRect(0,0,W,H);
+  if(shake>0)g.translate((Math.random()-.5)*10,(Math.random()-.5)*10);
+  g.strokeStyle='rgba(46,144,255,.07)';g.lineWidth=1;
+  for(let x=0;x<W;x+=50){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke()}
+  for(let y=0;y<H;y+=50){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()}
+
+  for(const t of T){
+    const k=1-t.life/t.max*.5,a=.4+.6*(1-t.life/t.max);
+    g.globalAlpha=a;
+    ring(t.x,t.y,t.R*k,'#2e90ff',Math.max(3,t.R*.12));
+    ring(t.x,t.y,t.R*k*.64,'#ff2d55',Math.max(3,t.R*.11));
+    ring(t.x,t.y,t.R*k*.28,'#fff',Math.max(2,t.R*.09));
+    g.globalAlpha=1;
+  }
+  for(const b of B){
+    g.globalAlpha=1-b.t/.15;
+    g.strokeStyle='#ff2d55';g.shadowColor='#ff2d55';g.shadowBlur=18;g.lineWidth=4;
+    g.beginPath();g.moveTo(W/2,H);g.lineTo(b.x,b.y);g.stroke();
+    g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(W/2,H);g.lineTo(b.x,b.y);g.stroke();
+    g.globalAlpha=1;
+  }
+  for(const p of P){
+    g.shadowBlur=0;
+    if(p.txtp){g.globalAlpha=1-p.t/.7;g.fillStyle='#fff';g.font='700 26px system-ui';g.textAlign='center';g.fillText(p.txt,p.x,p.y)}
+    else{g.globalAlpha=1-p.t/.6;g.fillStyle=p.c;g.fillRect(p.x-2,p.y-2,4,4)}
+    g.globalAlpha=1;
+  }
+  g.shadowBlur=0;
+  g.shadowColor='#fff';g.shadowBlur=10;g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(cx,cy,22,0,6.2832);g.moveTo(cx-34,cy);g.lineTo(cx-10,cy);g.moveTo(cx+10,cy);g.lineTo(cx+34,cy);g.moveTo(cx,cy-34);g.lineTo(cx,cy-10);g.moveTo(cx,cy+10);g.lineTo(cx,cy+34);g.stroke();g.shadowBlur=0;
+  if(combo>=5){g.fillStyle='#ff2d55';g.font='700 18px system-ui';g.textAlign='center';g.fillText('KOMBO x'+(1+Math.floor(combo/5)),W/2,H-16)}
+  requestAnimationFrame(loop);
+}
+cv.addEventListener('pointermove',e=>{if(!tilt&&e.pointerType==='mouse'){cx=e.clientX;cy=e.clientY}});
+cv.addEventListener('pointerdown',e=>{if(!run)return;e.preventDefault();if(!tilt){cx=e.clientX;cy=e.clientY}hit(cx,cy)});
+$('rc').addEventListener('pointerdown',e=>{e.stopPropagation();n0=null;rx=ry=0;cx=W/2;cy=H/2});
+$('go').addEventListener('click',start);
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+})();
+</script>
+</body>
+</html>
